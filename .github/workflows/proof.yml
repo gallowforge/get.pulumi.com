@@ -12,11 +12,11 @@ jobs:
     uses: ./.github/workflows/tests.yml
 
   piped:
-    name: Piped into sh
+    name: Piped into sh (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest, macos-latest, macos-15-intel, macos-26-intel]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
     env:
