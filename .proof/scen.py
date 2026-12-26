@@ -66,8 +66,9 @@ S = [  # name, args, extra env, pre-steps
  ("PR build, without token", ["--version", "pr#123"], {"PATH": MOCK + ":" + NOGH}, [bashrc]),
 ]
 
-# names made by mktemp: GNU replaces the Xs, BSD (macOS) keeps them and appends a random part
-RND = re.compile(r"(tmp/pulumi(?:\.tar\.gz)?(?:\.zip)?)(?:\.XXXXXXXXXX)?\.[A-Za-z0-9]{6,12}")
+# names made by mktemp: GNU replaces the Xs and honours $TMPDIR (.../tmp/); BSD (macOS) keeps the Xs, appends a
+# random part and prefers the per-user temp folder (/var/folders/.../T/) over $TMPDIR
+RND = re.compile(r"((?:tmp|T)/pulumi(?:\.tar\.gz)?(?:\.zip)?)(?:\.XXXXXXXXXX)?\.[A-Za-z0-9]{6,12}")
 def norm(b, h, script):
     t = b.decode("utf-8", "replace").replace(h, "H").replace(script, "SCRIPT")
     t = RND.sub(r"\1.RANDOM", t)

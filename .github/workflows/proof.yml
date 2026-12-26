@@ -77,6 +77,30 @@ jobs:
         cat dist/install.sh | env HOME="$h" SHELL=/bin/bash PATH=/usr/bin:/bin sh -s -- --version 3.200.0 --install-root "$h/opt/pulumi" --no-edit-path --silent; rc=$?
         echo "exit $rc"; "$h/opt/pulumi/bin/pulumi" version
         test "$rc" -eq 0 && test "$("$h/opt/pulumi/bin/pulumi" version)" = "v3.200.0" && ! grep -q 'add Pulumi' "$h/.bashrc"
+    - name: "this change, the two steps of tests.yml: run as a file, check the installed files"
+      run: |
+        ./dist/install.sh --silent
+        test -d ~/.pulumi
+        test -d ~/.pulumi/bin
+        cd ~/.pulumi/bin
+        exit_code=0
+        for f in \
+          "pulumi" \
+          "pulumi-language-dotnet" \
+          "pulumi-language-go" \
+          "pulumi-language-nodejs" \
+          "pulumi-language-python" \
+          "pulumi-language-python-exec" \
+          "pulumi-resource-pulumi-nodejs" \
+          "pulumi-resource-pulumi-python"; do
+          if test -s "$f" -a -r "$f" -a -x "$f"; then
+            echo "OK: $f"
+          else
+            echo "FAIL: $f"
+            exit_code=1
+          fi
+        done
+        exit $exit_code
     - name: Complete runs, master against this change, stand-ins for curl and uname
       run: |
         mkdir -p "$RUNNER_TEMP/w" "$RUNNER_TEMP/o"
