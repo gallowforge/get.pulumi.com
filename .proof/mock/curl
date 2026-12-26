@@ -1,0 +1,25 @@
+#!/bin/bash
+# Stand-in for curl inside the sandbox. No network. Answers the URLs dist/install.sh asks for.
+out=; url=
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    -o) shift; out=$1;;
+    -H|--header|--retry) shift;;
+    http*) url=$1;;
+  esac
+  shift
+done
+[ -n "$MOCK_LOG" ] && echo "curl $url" >> "$MOCK_LOG"
+here=$(cd "$(dirname "$0")" && pwd)
+tarball=$here/${MOCK_TARBALL:-pulumi.tar.gz}
+case "$url" in
+  https://www.pulumi.com/latest-version) [ -n "$MOCK_NOLATEST" ] && exit 22; echo 3.200.0;;
+  https://www.pulumi.com/latest-dev-version) [ -n "$MOCK_NOLATEST" ] && exit 22; echo 3.201.0-alpha.x0a1b2c3;;
+  https://github.com/pulumi/pulumi/releases/download/*) [ -n "$MOCK_GHFAIL$MOCK_NODL" ] && exit 22; cat "$tarball" > "$out";;
+  https://get.pulumi.com/releases/sdk/*) [ -n "$MOCK_NODL" ] && exit 22; cat "$tarball" > "$out";;
+  https://api.github.com/repos/pulumi/pulumi/pulls/*) echo '{"head":{"sha":"abc123"}}';;
+  https://api.github.com/repos/pulumi/pulumi/actions/runs\?head_sha=*) echo '{"workflow_runs":[{"id":777,"run_started_at":"2026-01-01T00:00:00Z","referenced_workflows":[{"path":"pulumi/pulumi/.github/workflows/ci.yml@refs/heads/x"}]}]}';;
+  https://api.github.com/repos/pulumi/pulumi/actions/runs/*/artifacts*) echo '{"artifacts":[{"archive_download_url":"https://api.github.com/mock/artifact/1/zip"}]}';;
+  https://api.github.com/mock/artifact/1/zip) cat "$here/pr.zip" > "$out";;
+  *) echo "mock curl: unexpected url '$url'" >&2; exit 99;;
+esac

@@ -1,0 +1,98 @@
+# Lives only on the branch proof-install-sh of the fork. Not part of the change.
+# Uses no secrets and deploys nothing: the deploy workflows are removed on this branch.
+name: proof
+on:
+  push:
+    branches: [proof-install-sh]
+permissions:
+  contents: read
+jobs:
+  upstream-tests:
+    name: The repository's own tests.yml, on the changed script
+    uses: ./.github/workflows/tests.yml
+
+  piped:
+    name: Piped into sh
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    env:
+      CUTS_ON_CI: "1"
+    steps:
+    - uses: actions/checkout@v4
+    - name: What sh is on this runner
+      run: |
+        uname -a
+        ls -l /bin/sh
+        sh --version 2>&1 | head -n 1 || true
+        dpkg -s dash 2>/dev/null | grep '^Version' || true
+        python3 --version
+    - name: The two scripts under test are the real ones
+      run: |
+        cmp dist/install.sh .proof/in/install-fix.sh
+        curl -fsSL https://raw.githubusercontent.com/pulumi/get.pulumi.com/ed77bb57e3e038c12972d21c314cc42bdfc480be/dist/install.sh | cmp - .proof/in/install-master.sh
+        wc -c .proof/in/install-master.sh dist/install.sh
+    - name: "master, cut after line 160: head -n 160 | sh"
+      run: |
+        set +e
+        head -n 160 .proof/in/install-master.sh | sh -s -- --version 3.200.0; rc=$?
+        echo "exit $rc"; test "$rc" -eq 0
+    - name: "this change, cut at the same place: head -n 165 | sh"
+      run: |
+        set +e
+        head -n 165 dist/install.sh | sh -s -- --version 3.200.0; rc=$?
+        echo "exit $rc"; test "$rc" -eq 2
+    - name: "master, cut after the unpack (line 331), real download"
+      run: |
+        set +e
+        h="$RUNNER_TEMP/home-master-331"; mkdir -p "$h"; echo "# existing bashrc" > "$h/.bashrc"
+        head -n 331 .proof/in/install-master.sh | env HOME="$h" SHELL=/bin/bash PATH=/usr/bin:/bin sh; rc=$?
+        echo "exit $rc"
+        echo "files in ~/.pulumi/bin: $(ls "$h/.pulumi/bin" | wc -l)"; "$h/.pulumi/bin/pulumi" version
+        echo "PATH line in .bashrc: $(grep -c 'add Pulumi' "$h/.bashrc")"
+        test "$rc" -eq 0 && test -x "$h/.pulumi/bin/pulumi" && ! grep -q 'add Pulumi' "$h/.bashrc"
+    - name: "this change, cut at the same place (line 336)"
+      run: |
+        set +e
+        h="$RUNNER_TEMP/home-fix-336"; mkdir -p "$h"; echo "# existing bashrc" > "$h/.bashrc"
+        head -n 336 dist/install.sh | env HOME="$h" SHELL=/bin/bash PATH=/usr/bin:/bin sh; rc=$?
+        echo "exit $rc"; ls -A "$h"
+        test "$rc" -eq 2 && test ! -e "$h/.pulumi" && ! grep -q 'add Pulumi' "$h/.bashrc"
+    - name: "this change, whole script piped into sh, real download"
+      run: |
+        set +e
+        h="$RUNNER_TEMP/home-fix-whole"; mkdir -p "$h"; echo "# existing bashrc" > "$h/.bashrc"
+        cat dist/install.sh | env HOME="$h" SHELL=/bin/bash PATH=/usr/bin:/bin sh; rc=$?
+        echo "exit $rc"
+        echo "files in ~/.pulumi/bin: $(ls "$h/.pulumi/bin" | wc -l)"; "$h/.pulumi/bin/pulumi" version
+        echo "PATH line in .bashrc: $(grep -c 'add Pulumi' "$h/.bashrc")"
+        test "$rc" -eq 0 && test -x "$h/.pulumi/bin/pulumi" && grep -q 'add Pulumi' "$h/.bashrc"
+    - name: "this change, whole script piped with every option, real download"
+      run: |
+        set +e
+        h="$RUNNER_TEMP/home-fix-opts"; mkdir -p "$h"; echo "# existing bashrc" > "$h/.bashrc"
+        cat dist/install.sh | env HOME="$h" SHELL=/bin/bash PATH=/usr/bin:/bin sh -s -- --version 3.200.0 --install-root "$h/opt/pulumi" --no-edit-path --silent; rc=$?
+        echo "exit $rc"; "$h/opt/pulumi/bin/pulumi" version
+        test "$rc" -eq 0 && test "$("$h/opt/pulumi/bin/pulumi" version)" = "v3.200.0" && ! grep -q 'add Pulumi' "$h/.bashrc"
+    - name: Complete runs, master against this change, stand-ins for curl and uname
+      run: |
+        mkdir -p "$RUNNER_TEMP/w" "$RUNNER_TEMP/o"
+        export CUTS_WORK="$RUNNER_TEMP/w" CUTS_MOCK="$PWD/.proof/mock" CUTS_ROOT="$PWD/.proof" CUTS_OUT="$RUNNER_TEMP/o"
+        python3 .proof/scen.py | tee "$RUNNER_TEMP/o/scen.txt"
+        grep -q 'comparisons; differences: 0$' "$RUNNER_TEMP/o/scen.txt"
+    - name: Every cut of the script on master, piped into sh, stand-ins for curl and uname
+      run: |
+        export CUTS_WORK="$RUNNER_TEMP/w" CUTS_MOCK="$PWD/.proof/mock" CUTS_THREADS=4
+        python3 .proof/cuts.py .proof/in/install-master.sh sh "$RUNNER_TEMP/o/cuts-master-sh.json" | tee "$RUNNER_TEMP/o/cuts-master-sh.txt"
+    - name: Every cut of the script with the brace group, piped into sh
+      run: |
+        export CUTS_WORK="$RUNNER_TEMP/w" CUTS_MOCK="$PWD/.proof/mock" CUTS_THREADS=4
+        python3 .proof/cuts.py dist/install.sh sh "$RUNNER_TEMP/o/cuts-fix-sh.json" | tee "$RUNNER_TEMP/o/cuts-fix-sh.txt"
+    - uses: actions/upload-artifact@v4
+      if: always()
+      with:
+        name: proof-${{ matrix.os }}
+        path: ${{ runner.temp }}/o
